@@ -49,6 +49,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             println!("Encoded: {}", input_path.display());
             println!("Source bytes: {}", stats.input_bytes);
+            println!("Zstd bytes: {}", stats.zstd_bytes);
             println!("Image dimensions: {}x{}", stats.width, stats.height);
             println!(
                 "Output PNG: {} ({} bytes, {:.2}% text/PNG ratio)",

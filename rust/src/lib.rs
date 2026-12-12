@@ -6,11 +6,14 @@ use std::path::Path;
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder};
 
 const BYTES_PER_PIXEL_RGB: usize = 3;
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+const DEFAULT_ZSTD_LEVEL: i32 = 19;
 
 /// Summary statistics returned after encoding a text file into a PNG image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EncodeStats {
     pub input_bytes: usize,
+    pub zstd_bytes: usize,
     pub width: u32,
     pub height: u32,
     pub output_png_bytes: u64,
@@ -39,7 +42,7 @@ pub fn closest_square_dims(payload_len: usize, bytes_per_pixel: usize) -> (u32, 
     (width as u32, height as u32)
 }
 
-/// Packs raw ASCII/UTF-8 bytes into an RGB pixel buffer (`R, G, B` per pixel),
+/// Packs raw bytes into an RGB pixel buffer (`R, G, B` per pixel),
 /// padding any unused trailing channels in the final pixel(s) with `0`.
 pub fn bytes_to_rgb_pixels(payload: &[u8]) -> (u32, u32, Vec<u8>) {
     let (width, height) = closest_square_dims(payload.len(), BYTES_PER_PIXEL_RGB);
@@ -49,8 +52,8 @@ pub fn bytes_to_rgb_pixels(payload: &[u8]) -> (u32, u32, Vec<u8>) {
     (width, height, pixels)
 }
 
-/// Extracts original bytes from a pixel channel buffer by trimming trailing
-/// `0` padding bytes added to fill the image grid.
+/// Extracts raw bytes from a v0.1.0 unframed pixel channel buffer by trimming
+/// trailing `0` padding bytes added to fill the image grid.
 pub fn pixels_to_bytes(pixels: &[u8]) -> Vec<u8> {
     let end = pixels
         .iter()
@@ -59,10 +62,47 @@ pub fn pixels_to_bytes(pixels: &[u8]) -> Vec<u8> {
     pixels[..end].to_vec()
 }
 
-/// Encodes a text file's bytes into an RGB PNG image.
+/// Compresses `payload` with Zstandard, prefixes a 4-byte little-endian length,
+/// and packs the resulting bytes into an RGB pixel buffer.
+pub fn compress_and_pack_pixels(
+    payload: &[u8],
+    zstd_level: i32,
+) -> Result<(usize, u32, u32, Vec<u8>), Box<dyn Error>> {
+    let compressed = zstd::stream::encode_all(payload, zstd_level)?;
+    let zstd_len = u32::try_from(compressed.len())
+        .map_err(|_| "Compressed payload exceeds 4 GiB limit")?;
+
+    let mut framed = Vec::with_capacity(4 + compressed.len());
+    framed.extend_from_slice(&zstd_len.to_le_bytes());
+    framed.extend_from_slice(&compressed);
+
+    let (width, height, pixels) = bytes_to_rgb_pixels(&framed);
+    Ok((compressed.len(), width, height, pixels))
+}
+
+/// Unpacks an RGB/RGBA pixel buffer. Automatically detects v0.2.0 Zstandard-framed
+/// payloads (`[u32_le len][zstd frame]`) and falls back to v0.1.0 raw ASCII pixels.
+pub fn unpack_and_decompress_pixels(raw_pixels: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
+    if raw_pixels.len() >= 8 && raw_pixels[4..8] == ZSTD_MAGIC {
+        let len = u32::from_le_bytes(raw_pixels[0..4].try_into().unwrap()) as usize;
+        let end = 4usize
+            .checked_add(len)
+            .ok_or("Invalid compressed payload length")?;
+        if end > raw_pixels.len() {
+            return Err("Truncated zstd payload in PNG pixel data".into());
+        }
+        let decompressed = zstd::stream::decode_all(&raw_pixels[4..end])?;
+        return Ok(decompressed);
+    }
+
+    Ok(pixels_to_bytes(raw_pixels))
+}
+
+/// Encodes a text file's bytes with Zstandard and packs them into an RGB PNG image.
 pub fn encode_file(input_path: &Path, output_path: &Path) -> Result<EncodeStats, Box<dyn Error>> {
     let payload = fs::read(input_path)?;
-    let (width, height, pixels) = bytes_to_rgb_pixels(&payload);
+    let (zstd_bytes, width, height, pixels) =
+        compress_and_pack_pixels(&payload, DEFAULT_ZSTD_LEVEL)?;
 
     if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
@@ -84,6 +124,7 @@ pub fn encode_file(input_path: &Path, output_path: &Path) -> Result<EncodeStats,
 
     Ok(EncodeStats {
         input_bytes: payload.len(),
+        zstd_bytes,
         width,
         height,
         output_png_bytes,
@@ -110,7 +151,7 @@ pub fn decode_file(input_path: &Path, output_path: &Path) -> Result<DecodeStats,
     }
 
     let raw_pixels = &buf[..info.buffer_size()];
-    let recovered = pixels_to_bytes(raw_pixels);
+    let recovered = unpack_and_decompress_pixels(raw_pixels)?;
 
     if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
@@ -148,13 +189,21 @@ mod tests {
     }
 
     #[test]
-    fn test_rgb_pixel_packing_and_unpacking() {
-        let input = b"Hello"; // 5 bytes -> 2 RGB pixels (6 channels, 1 trailing 0)
+    fn test_raw_v1_rgb_backward_compat() {
+        let input = b"Hello";
         let (w, h, pixels) = bytes_to_rgb_pixels(input);
         assert_eq!((w, h), (2, 1));
         assert_eq!(pixels, vec![b'H', b'e', b'l', b'l', b'o', 0]);
 
-        let recovered = pixels_to_bytes(&pixels);
+        let recovered = unpack_and_decompress_pixels(&pixels).unwrap();
+        assert_eq!(recovered, input);
+    }
+
+    #[test]
+    fn test_zstd_pack_and_unpack_with_trailing_nulls() {
+        let input = b"Hello\0\0\0";
+        let (_, _, _, pixels) = compress_and_pack_pixels(input, DEFAULT_ZSTD_LEVEL).unwrap();
+        let recovered = unpack_and_decompress_pixels(&pixels).unwrap();
         assert_eq!(recovered, input);
     }
 
@@ -165,7 +214,7 @@ mod tests {
             "A",
             "AB",
             "ABC",
-            "Hello, PxComprezz!\nLine 2 with symbols: !@#$%^&*()_+-=[]{}|;':\",./<>?",
+            "Hello, PxComprezz v0.2.0!\nLine 2 with symbols: !@#$%^&*()_+-=[]{}|;':\",./<>?",
         ];
 
         for (i, sample) in samples.iter().enumerate() {

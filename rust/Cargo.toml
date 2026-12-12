@@ -1,8 +1,9 @@
 [package]
 name = "pxcomprezz"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Compress and decompress text files by encoding ASCII byte values into RGB PNG pixels."
+description = "Compress and decompress text files by encoding zstd-compressed bytes into RGB PNG pixels."
 
 [dependencies]
 png = "0.17"
+zstd = "0.13"
