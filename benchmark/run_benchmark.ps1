@@ -87,6 +87,31 @@ try {
         roundtrip_ok     = $pxValid
     }
 
+    # 1b. PxComprezz 1D (Rust RGB PNG, height=1px)
+    $px1dPng = Join-Path $WorkDir "out_1d.png"
+    $px1dDec = Join-Path $WorkDir "px_1d_decoded.txt"
+
+    $px1dEncMs = Measure-Ms {
+        & $PxExe encode-1d $InputFile $px1dPng | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "pxcomprezz encode-1d failed" }
+    }
+    $px1dDecMs = Measure-Ms {
+        & $PxExe decode-1d $px1dPng $px1dDec | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "pxcomprezz decode-1d failed" }
+    }
+    $px1dSize = (Get-Item $px1dPng).Length
+    $px1dValid = ((Get-FileHash $px1dDec -Algorithm SHA256).Hash -eq $InputHash)
+
+    $results += [PSCustomObject]@{
+        compressor       = "PxComprezz 1D (RGB PNG)"
+        compressed_bytes = $px1dSize
+        ratio_percent    = [math]::Round(($px1dSize / $InputBytes) * 100, 2)
+        savings_percent  = [math]::Round((1 - ($px1dSize / $InputBytes)) * 100, 2)
+        encode_ms        = $px1dEncMs
+        decode_ms        = $px1dDecMs
+        roundtrip_ok     = $px1dValid
+    }
+
     # 2. ZIP (Deflate Optimal)
     $zipPath = Join-Path $WorkDir "out.zip"
     $zipExtractDir = Join-Path $WorkDir "zip_out"
