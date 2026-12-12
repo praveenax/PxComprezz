@@ -5,7 +5,6 @@ use std::path::Path;
 
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder};
 
-const BYTES_PER_PIXEL_RGB: usize = 3;
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 const DEFAULT_ZSTD_LEVEL: i32 = 19;
 
@@ -16,6 +15,31 @@ pub enum PixelLayout {
     Square,
     /// 1-dimensional strip with `height = 1` pixel and varying `width`.
     Line1D,
+}
+
+/// Color channel layout used per pixel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PixelFormat {
+    /// 3 bytes per pixel (`R, G, B`).
+    Rgb,
+    /// 4 bytes per pixel (`R, G, B, A`).
+    Rgba,
+}
+
+impl PixelFormat {
+    pub const fn bytes_per_pixel(self) -> usize {
+        match self {
+            PixelFormat::Rgb => 3,
+            PixelFormat::Rgba => 4,
+        }
+    }
+
+    const fn color_type(self) -> ColorType {
+        match self {
+            PixelFormat::Rgb => ColorType::Rgb,
+            PixelFormat::Rgba => ColorType::Rgba,
+        }
+    }
 }
 
 /// Summary statistics returned after encoding a text file into a PNG image.
@@ -63,26 +87,37 @@ pub fn line_1d_dims(payload_len: usize, bytes_per_pixel: usize) -> (u32, u32) {
     (pixels_needed as u32, 1)
 }
 
+/// Packs raw bytes into a pixel buffer using the specified [`PixelLayout`] and
+/// [`PixelFormat`], padding any unused trailing channels with `0`.
+pub fn bytes_to_pixels(
+    payload: &[u8],
+    layout: PixelLayout,
+    format: PixelFormat,
+) -> (u32, u32, Vec<u8>) {
+    let bpp = format.bytes_per_pixel();
+    let (width, height) = match layout {
+        PixelLayout::Square => closest_square_dims(payload.len(), bpp),
+        PixelLayout::Line1D => line_1d_dims(payload.len(), bpp),
+    };
+    let total_channels = (width as usize) * (height as usize) * bpp;
+    let mut pixels = vec![0u8; total_channels];
+    pixels[..payload.len()].copy_from_slice(payload);
+    (width, height, pixels)
+}
+
 /// Packs raw bytes into an RGB pixel buffer (`R, G, B` per pixel) using the
 /// specified [`PixelLayout`], padding any unused trailing channels with `0`.
 pub fn bytes_to_rgb_pixels_with_layout(
     payload: &[u8],
     layout: PixelLayout,
 ) -> (u32, u32, Vec<u8>) {
-    let (width, height) = match layout {
-        PixelLayout::Square => closest_square_dims(payload.len(), BYTES_PER_PIXEL_RGB),
-        PixelLayout::Line1D => line_1d_dims(payload.len(), BYTES_PER_PIXEL_RGB),
-    };
-    let total_channels = (width as usize) * (height as usize) * BYTES_PER_PIXEL_RGB;
-    let mut pixels = vec![0u8; total_channels];
-    pixels[..payload.len()].copy_from_slice(payload);
-    (width, height, pixels)
+    bytes_to_pixels(payload, layout, PixelFormat::Rgb)
 }
 
 /// Packs raw bytes into a near-square RGB pixel buffer (`R, G, B` per pixel),
 /// padding any unused trailing channels in the final pixel(s) with `0`.
 pub fn bytes_to_rgb_pixels(payload: &[u8]) -> (u32, u32, Vec<u8>) {
-    bytes_to_rgb_pixels_with_layout(payload, PixelLayout::Square)
+    bytes_to_pixels(payload, PixelLayout::Square, PixelFormat::Rgb)
 }
 
 /// Extracts raw bytes from a v0.1.0 unframed pixel channel buffer by trimming
@@ -96,11 +131,12 @@ pub fn pixels_to_bytes(pixels: &[u8]) -> Vec<u8> {
 }
 
 /// Compresses `payload` with Zstandard, prefixes a 4-byte little-endian length,
-/// and packs the resulting bytes into an RGB pixel buffer with the given layout.
-pub fn compress_and_pack_pixels_with_layout(
+/// and packs the resulting bytes into a pixel buffer with the given layout and format.
+pub fn compress_and_pack_pixels_with_options(
     payload: &[u8],
     zstd_level: i32,
     layout: PixelLayout,
+    format: PixelFormat,
 ) -> Result<(usize, u32, u32, Vec<u8>), Box<dyn Error>> {
     let compressed = zstd::stream::encode_all(payload, zstd_level)?;
     let zstd_len = u32::try_from(compressed.len())
@@ -110,8 +146,18 @@ pub fn compress_and_pack_pixels_with_layout(
     framed.extend_from_slice(&zstd_len.to_le_bytes());
     framed.extend_from_slice(&compressed);
 
-    let (width, height, pixels) = bytes_to_rgb_pixels_with_layout(&framed, layout);
+    let (width, height, pixels) = bytes_to_pixels(&framed, layout, format);
     Ok((compressed.len(), width, height, pixels))
+}
+
+/// Compresses `payload` with Zstandard, prefixes a 4-byte little-endian length,
+/// and packs the resulting bytes into an RGB pixel buffer with the given layout.
+pub fn compress_and_pack_pixels_with_layout(
+    payload: &[u8],
+    zstd_level: i32,
+    layout: PixelLayout,
+) -> Result<(usize, u32, u32, Vec<u8>), Box<dyn Error>> {
+    compress_and_pack_pixels_with_options(payload, zstd_level, layout, PixelFormat::Rgb)
 }
 
 /// Compresses `payload` with Zstandard, prefixes a 4-byte little-endian length,
@@ -120,7 +166,12 @@ pub fn compress_and_pack_pixels(
     payload: &[u8],
     zstd_level: i32,
 ) -> Result<(usize, u32, u32, Vec<u8>), Box<dyn Error>> {
-    compress_and_pack_pixels_with_layout(payload, zstd_level, PixelLayout::Square)
+    compress_and_pack_pixels_with_options(
+        payload,
+        zstd_level,
+        PixelLayout::Square,
+        PixelFormat::Rgb,
+    )
 }
 
 /// Unpacks an RGB/RGBA pixel buffer. Automatically detects v0.2.0 Zstandard-framed
@@ -141,16 +192,17 @@ pub fn unpack_and_decompress_pixels(raw_pixels: &[u8]) -> Result<Vec<u8>, Box<dy
     Ok(pixels_to_bytes(raw_pixels))
 }
 
-/// Encodes a text file's bytes with Zstandard and packs them into an RGB PNG image
-/// using the specified [`PixelLayout`].
-pub fn encode_file_with_layout(
+/// Encodes a text file's bytes with Zstandard and packs them into a PNG image
+/// using the specified [`PixelLayout`] and [`PixelFormat`].
+pub fn encode_file_with_options(
     input_path: &Path,
     output_path: &Path,
     layout: PixelLayout,
+    format: PixelFormat,
 ) -> Result<EncodeStats, Box<dyn Error>> {
     let payload = fs::read(input_path)?;
     let (zstd_bytes, width, height, pixels) =
-        compress_and_pack_pixels_with_layout(&payload, DEFAULT_ZSTD_LEVEL, layout)?;
+        compress_and_pack_pixels_with_options(&payload, DEFAULT_ZSTD_LEVEL, layout, format)?;
 
     if let Some(parent) = output_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
@@ -160,7 +212,7 @@ pub fn encode_file_with_layout(
     let writer = BufWriter::new(file);
 
     let mut encoder = Encoder::new(writer, width, height);
-    encoder.set_color(ColorType::Rgb);
+    encoder.set_color(format.color_type());
     encoder.set_depth(BitDepth::Eight);
     encoder.set_compression(Compression::Best);
 
@@ -179,14 +231,24 @@ pub fn encode_file_with_layout(
     })
 }
 
+/// Encodes a text file's bytes with Zstandard into an RGB PNG image
+/// using the specified [`PixelLayout`].
+pub fn encode_file_with_layout(
+    input_path: &Path,
+    output_path: &Path,
+    layout: PixelLayout,
+) -> Result<EncodeStats, Box<dyn Error>> {
+    encode_file_with_options(input_path, output_path, layout, PixelFormat::Rgb)
+}
+
 /// Encodes a text file's bytes with Zstandard into a near-square RGB PNG image.
 pub fn encode_file(input_path: &Path, output_path: &Path) -> Result<EncodeStats, Box<dyn Error>> {
-    encode_file_with_layout(input_path, output_path, PixelLayout::Square)
+    encode_file_with_options(input_path, output_path, PixelLayout::Square, PixelFormat::Rgb)
 }
 
 /// Encodes a text file's bytes with Zstandard into a 1-dimensional (`height = 1`) RGB PNG image.
 pub fn encode_file_1d(input_path: &Path, output_path: &Path) -> Result<EncodeStats, Box<dyn Error>> {
-    encode_file_with_layout(input_path, output_path, PixelLayout::Line1D)
+    encode_file_with_options(input_path, output_path, PixelLayout::Line1D, PixelFormat::Rgb)
 }
 
 fn decode_file_internal(
@@ -265,6 +327,7 @@ mod tests {
         assert_eq!(closest_square_dims(4, 3), (2, 1));
         assert_eq!(closest_square_dims(12, 3), (2, 2));
         assert_eq!(closest_square_dims(13, 3), (3, 2));
+        assert_eq!(closest_square_dims(16, 4), (2, 2));
     }
 
     #[test]
@@ -274,6 +337,7 @@ mod tests {
         assert_eq!(line_1d_dims(3, 3), (1, 1));
         assert_eq!(line_1d_dims(4, 3), (2, 1));
         assert_eq!(line_1d_dims(10, 3), (4, 1));
+        assert_eq!(line_1d_dims(10, 4), (3, 1));
     }
 
     #[test]
@@ -347,5 +411,39 @@ mod tests {
         let _ = fs::remove_file(&src);
         let _ = fs::remove_file(&png);
         let _ = fs::remove_file(&dst);
+    }
+
+    #[test]
+    fn test_encode_decode_rgba_2d_and_1d_roundtrip() {
+        let sample = "RGBA 4-channel pixel packing test! ".repeat(60);
+        let src = temp_path("src_rgba.txt");
+        let png_2d = temp_path("img_rgba_2d.png");
+        let dst_2d = temp_path("dst_rgba_2d.txt");
+        let png_1d = temp_path("img_rgba_1d.png");
+        let dst_1d = temp_path("dst_rgba_1d.txt");
+
+        fs::write(&src, sample.as_bytes()).unwrap();
+
+        let enc_2d =
+            encode_file_with_options(&src, &png_2d, PixelLayout::Square, PixelFormat::Rgba)
+                .unwrap();
+        let dec_2d = decode_file(&png_2d, &dst_2d).unwrap();
+        assert_eq!(dec_2d.width, enc_2d.width);
+        assert_eq!(dec_2d.height, enc_2d.height);
+        assert_eq!(fs::read_to_string(&dst_2d).unwrap(), sample);
+
+        let enc_1d =
+            encode_file_with_options(&src, &png_1d, PixelLayout::Line1D, PixelFormat::Rgba)
+                .unwrap();
+        assert_eq!(enc_1d.height, 1);
+        let dec_1d = decode_file_1d(&png_1d, &dst_1d).unwrap();
+        assert_eq!(dec_1d.width, enc_1d.width);
+        assert_eq!(fs::read_to_string(&dst_1d).unwrap(), sample);
+
+        let _ = fs::remove_file(&src);
+        let _ = fs::remove_file(&png_2d);
+        let _ = fs::remove_file(&dst_2d);
+        let _ = fs::remove_file(&png_1d);
+        let _ = fs::remove_file(&dst_1d);
     }
 }

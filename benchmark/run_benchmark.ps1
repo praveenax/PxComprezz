@@ -112,6 +112,56 @@ try {
         roundtrip_ok     = $px1dValid
     }
 
+    # 1c. PxComprezz (RGBA PNG)
+    $pxRgbaPng = Join-Path $WorkDir "out_rgba.png"
+    $pxRgbaDec = Join-Path $WorkDir "px_rgba_decoded.txt"
+
+    $pxRgbaEncMs = Measure-Ms {
+        & $PxExe encode --rgba $InputFile $pxRgbaPng | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "pxcomprezz encode --rgba failed" }
+    }
+    $pxRgbaDecMs = Measure-Ms {
+        & $PxExe decode $pxRgbaPng $pxRgbaDec | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "pxcomprezz decode failed" }
+    }
+    $pxRgbaSize = (Get-Item $pxRgbaPng).Length
+    $pxRgbaValid = ((Get-FileHash $pxRgbaDec -Algorithm SHA256).Hash -eq $InputHash)
+
+    $results += [PSCustomObject]@{
+        compressor       = "PxComprezz (RGBA PNG)"
+        compressed_bytes = $pxRgbaSize
+        ratio_percent    = [math]::Round(($pxRgbaSize / $InputBytes) * 100, 2)
+        savings_percent  = [math]::Round((1 - ($pxRgbaSize / $InputBytes)) * 100, 2)
+        encode_ms        = $pxRgbaEncMs
+        decode_ms        = $pxRgbaDecMs
+        roundtrip_ok     = $pxRgbaValid
+    }
+
+    # 1d. PxComprezz 1D (RGBA PNG, height=1px)
+    $pxRgba1dPng = Join-Path $WorkDir "out_rgba_1d.png"
+    $pxRgba1dDec = Join-Path $WorkDir "px_rgba_1d_decoded.txt"
+
+    $pxRgba1dEncMs = Measure-Ms {
+        & $PxExe encode-1d --rgba $InputFile $pxRgba1dPng | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "pxcomprezz encode-1d --rgba failed" }
+    }
+    $pxRgba1dDecMs = Measure-Ms {
+        & $PxExe decode-1d $pxRgba1dPng $pxRgba1dDec | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "pxcomprezz decode-1d failed" }
+    }
+    $pxRgba1dSize = (Get-Item $pxRgba1dPng).Length
+    $pxRgba1dValid = ((Get-FileHash $pxRgba1dDec -Algorithm SHA256).Hash -eq $InputHash)
+
+    $results += [PSCustomObject]@{
+        compressor       = "PxComprezz 1D (RGBA PNG)"
+        compressed_bytes = $pxRgba1dSize
+        ratio_percent    = [math]::Round(($pxRgba1dSize / $InputBytes) * 100, 2)
+        savings_percent  = [math]::Round((1 - ($pxRgba1dSize / $InputBytes)) * 100, 2)
+        encode_ms        = $pxRgba1dEncMs
+        decode_ms        = $pxRgba1dDecMs
+        roundtrip_ok     = $pxRgba1dValid
+    }
+
     # 2. ZIP (Deflate Optimal)
     $zipPath = Join-Path $WorkDir "out.zip"
     $zipExtractDir = Join-Path $WorkDir "zip_out"

@@ -112,5 +112,67 @@
                             "roundtrip_ok":  true
                         }
                     ]
+    },
+    {
+        "date":  "2026-12-12T22:08:29+05:30",
+        "version":  "0.2.0",
+        "input_file":  "sample.txt",
+        "input_bytes":  614452,
+        "results":  [
+                        {
+                            "compressor":  "PxComprezz (RGB PNG)",
+                            "compressed_bytes":  8304,
+                            "ratio_percent":  1.35,
+                            "savings_percent":  98.65,
+                            "encode_ms":  60.23,
+                            "decode_ms":  18.06,
+                            "roundtrip_ok":  true
+                        },
+                        {
+                            "compressor":  "PxComprezz 1D (RGB PNG)",
+                            "compressed_bytes":  8217,
+                            "ratio_percent":  1.34,
+                            "savings_percent":  98.66,
+                            "encode_ms":  53.61,
+                            "decode_ms":  17.89,
+                            "roundtrip_ok":  true
+                        },
+                        {
+                            "compressor":  "PxComprezz (RGBA PNG)",
+                            "compressed_bytes":  8305,
+                            "ratio_percent":  1.35,
+                            "savings_percent":  98.65,
+                            "encode_ms":  64.59,
+                            "decode_ms":  31.22,
+                            "roundtrip_ok":  true
+                        },
+                        {
+                            "compressor":  "PxComprezz 1D (RGBA PNG)",
+                            "compressed_bytes":  8217,
+                            "ratio_percent":  1.34,
+                            "savings_percent":  98.66,
+                            "encode_ms":  68.75,
+                            "decode_ms":  31.07,
+                            "roundtrip_ok":  true
+                        },
+                        {
+                            "compressor":  "ZIP (Deflate Optimal)",
+                            "compressed_bytes":  14506,
+                            "ratio_percent":  2.36,
+                            "savings_percent":  97.64,
+                            "encode_ms":  28.45,
+                            "decode_ms":  13.56,
+                            "roundtrip_ok":  true
+                        },
+                        {
+                            "compressor":  "Gzip (Deflate Optimal)",
+                            "compressed_bytes":  14406,
+                            "ratio_percent":  2.34,
+                            "savings_percent":  97.66,
+                            "encode_ms":  24.46,
+                            "decode_ms":  14.77,
+                            "roundtrip_ok":  true
+                        }
+                    ]
     }
 ]

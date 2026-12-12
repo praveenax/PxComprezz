@@ -3,17 +3,18 @@ use std::path::Path;
 use std::process;
 
 use pxcomprezz::{
-    decode_file, decode_file_1d, encode_file, encode_file_1d, DecodeStats, EncodeStats,
+    decode_file, decode_file_1d, encode_file_with_options, DecodeStats, EncodeStats, PixelFormat,
+    PixelLayout,
 };
 
 fn print_usage(program: &str) {
     eprintln!(
-        "PxComprezz - Text-to-PNG RGB pixel compression & decompression\n\n\
+        "PxComprezz - Text-to-PNG RGB/RGBA pixel compression & decompression\n\n\
          Usage:\n  \
-           {program} encode <input.txt> <output.png>      (near-square 2D PNG)\n  \
-           {program} decode <input.png> <output.txt>      (decode 2D or 1D PNG)\n  \
-           {program} encode-1d <input.txt> <output.png>   (1D strip: height=1px, varying width)\n  \
-           {program} decode-1d <input.png> <output.txt>   (decode 1D PNG, verifies height=1px)"
+           {program} encode [--rgba] [--1d] <input.txt> <output.png>\n  \
+           {program} encode-1d [--rgba] <input.txt> <output.png>\n  \
+           {program} decode <input.png> <output.txt>      (decodes RGB/RGBA, 2D/1D)\n  \
+           {program} decode-1d <input.png> <output.txt>   (decodes RGB/RGBA, verifies height=1px)"
     );
 }
 
@@ -61,23 +62,43 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let input = args.next();
-    let output = args.next();
-    if args.next().is_some() || input.is_none() || output.is_none() {
+    let mut use_rgba = false;
+    let mut use_1d = command == "encode-1d";
+    let mut positional: Vec<String> = Vec::new();
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                print_usage(&program);
+                return Ok(());
+            }
+            "--rgba" => use_rgba = true,
+            "--1d" => use_1d = true,
+            _ => positional.push(arg),
+        }
+    }
+
+    if positional.len() != 2 {
         print_usage(&program);
         process::exit(1);
     }
 
-    let input_path = Path::new(input.as_ref().unwrap());
-    let output_path = Path::new(output.as_ref().unwrap());
+    let input_path = Path::new(&positional[0]);
+    let output_path = Path::new(&positional[1]);
+    let format = if use_rgba {
+        PixelFormat::Rgba
+    } else {
+        PixelFormat::Rgb
+    };
+    let layout = if use_1d {
+        PixelLayout::Line1D
+    } else {
+        PixelLayout::Square
+    };
 
     match command.as_str() {
-        "encode" => {
-            let stats = encode_file(input_path, output_path)?;
-            print_encode_stats(input_path, output_path, &stats);
-        }
-        "encode-1d" => {
-            let stats = encode_file_1d(input_path, output_path)?;
+        "encode" | "encode-1d" => {
+            let stats = encode_file_with_options(input_path, output_path, layout, format)?;
             print_encode_stats(input_path, output_path, &stats);
         }
         "decode" => {
