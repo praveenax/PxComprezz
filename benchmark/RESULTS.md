@@ -1,0 +1,15 @@
+﻿# PxComprezz Benchmark History
+
+Comparison of **PxComprezz** against traditional compressors across project versions and dates.
+
+## v0.1.0 — 2026-12-12 21:29:05 +05:30
+
+- **Input:** `sample.txt` (614452 bytes)
+
+| Compressor | Compressed Size (bytes) | Size % of Original | Space Savings | Encode (ms) | Decode (ms) | Verified |
+| --- | ---: | ---: | ---: | ---: | ---: | :---: |
+| PxComprezz (RGB PNG) | 24886 | 4.05% | 95.95% | 159.51 | 58.1 | Yes |
+| ZIP (Deflate Optimal) | 14506 | 2.36% | 97.64% | 165.69 | 113.96 | Yes |
+| Gzip (Deflate Optimal) | 14406 | 2.34% | 97.66% | 162.35 | 64.11 | Yes |
+
+

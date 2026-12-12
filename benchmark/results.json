@@ -1,0 +1,35 @@
+﻿{
+    "date":  "2026-12-12T21:29:05+05:30",
+    "version":  "0.1.0",
+    "input_file":  "sample.txt",
+    "input_bytes":  614452,
+    "results":  [
+                    {
+                        "compressor":  "PxComprezz (RGB PNG)",
+                        "compressed_bytes":  24886,
+                        "ratio_percent":  4.05,
+                        "savings_percent":  95.95,
+                        "encode_ms":  159.51,
+                        "decode_ms":  58.1,
+                        "roundtrip_ok":  true
+                    },
+                    {
+                        "compressor":  "ZIP (Deflate Optimal)",
+                        "compressed_bytes":  14506,
+                        "ratio_percent":  2.36,
+                        "savings_percent":  97.64,
+                        "encode_ms":  165.69,
+                        "decode_ms":  113.96,
+                        "roundtrip_ok":  true
+                    },
+                    {
+                        "compressor":  "Gzip (Deflate Optimal)",
+                        "compressed_bytes":  14406,
+                        "ratio_percent":  2.34,
+                        "savings_percent":  97.66,
+                        "encode_ms":  162.35,
+                        "decode_ms":  64.11,
+                        "roundtrip_ok":  true
+                    }
+                ]
+}
