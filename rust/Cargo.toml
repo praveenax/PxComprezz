@@ -1,0 +1,8 @@
+[package]
+name = "pxcomprezz"
+version = "0.1.0"
+edition = "2021"
+description = "Compress and decompress text files by encoding ASCII byte values into RGB PNG pixels."
+
+[dependencies]
+png = "0.17"
